@@ -39,6 +39,7 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ user, application, br
 
   const sortedHistory = [...history]
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  const lastUpdated = history.length > 0 ? new Date(history[history.length - 1].date).toLocaleDateString() : 'Not updated yet';
 
   const sixMonthsFromNow = new Date();
   sixMonthsFromNow.setMonth(sixMonthsFromNow.getMonth() + 6);
@@ -61,7 +62,7 @@ const ClientDashboard: React.FC<ClientDashboardProps> = ({ user, application, br
         </InfoCard>
          <InfoCard title="Current Status">
             <p className="text-lg font-semibold text-brand-primary dark:text-blue-400">{STATUS_DISPLAY_NAMES[status]}</p>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Last updated: {new Date(history[history.length - 1].date).toLocaleDateString()}</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Last updated: {lastUpdated}</p>
         </InfoCard>
         {broker && (
           <InfoCard title="Your Broker">
