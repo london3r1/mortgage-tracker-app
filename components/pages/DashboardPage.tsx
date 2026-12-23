@@ -11,10 +11,8 @@ interface DashboardPageProps {
   setUsers: (users: User[]) => void;
   applications: Application[];
   clientApplication: Application | null;
-  onLogout: () => void;
   onUpdateApplications: (updatedApplications: Application[]) => void;
-  theme: 'light' | 'dark';
-  toggleTheme: () => void;
+  onReload: () => void;
 }
 
 const DashboardPage: React.FC<DashboardPageProps> = ({
@@ -23,10 +21,8 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
   setUsers,
   applications,
   clientApplication,
-  onLogout,
   onUpdateApplications,
-  theme,
-  toggleTheme,
+  onReload,
 }) => {
   const [isManagingBrokers, setIsManagingBrokers] = useState(false);
   const [viewingBroker, setViewingBroker] = useState<User | null>(null);
@@ -40,12 +36,12 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
     setViewingBroker(null);
     setIsManagingBrokers(true);
   };
-  
+
   const handleShowManageBrokers = () => {
     setIsManagingBrokers(true);
     setViewingBroker(null);
   }
-  
+
   const canManageBrokers = user.isAdmin || user.isTeamManager || user.isBrokerAdmin;
 
   const renderContent = () => {
@@ -57,6 +53,7 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
             viewedBroker={viewingBroker}
             applications={applications}
             onUpdateApplications={onUpdateApplications}
+            onReload={onReload}
             users={users}
             setUsers={setUsers}
           />
@@ -70,12 +67,13 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
           user={user}
           applications={applications}
           onUpdateApplications={onUpdateApplications}
+          onReload={onReload}
           users={users}
           setUsers={setUsers}
         />
       );
     }
-    
+
     if (user.role === Role.CLIENT) {
       const broker = clientApplication ? users.find(u => u.id === clientApplication.brokerId) ?? null : null;
       return <ClientDashboard user={user} application={clientApplication} broker={broker} />;
@@ -88,14 +86,12 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
     <div className="bg-gray-50 dark:bg-gray-900 min-h-screen">
       <Header
         user={user}
-        onLogout={onLogout}
+        onLogout={() => setIsManagingBrokers(false)}
         onManageBrokers={canManageBrokers ? handleShowManageBrokers : undefined}
         isManagingBrokers={isManagingBrokers}
         onBackToDashboard={isManagingBrokers ? () => setIsManagingBrokers(false) : undefined}
         viewingBroker={viewingBroker}
         onBackToManageBrokers={viewingBroker ? handleBackToManageBrokers : undefined}
-        theme={theme}
-        toggleTheme={toggleTheme}
       />
       <main className="p-4 sm:p-6 lg:p-8">
         {renderContent()}

@@ -1,0 +1,13 @@
+{
+  "projectId": "58449753",
+  "functions": {
+    "create-user": {
+      "hasChanged": false,
+      "hash": "c021931b0047c167b9f0de89270d3e02974aefe6cc054f1c0608e78b34b4ae23"
+    },
+    "delete-user": {
+      "hasChanged": false,
+      "hash": "fe2c8bb937b1d13c86f95a617877c36e5acef24c8c04a9baa19b4ad7cb68ecbe"
+    }
+  }
+}

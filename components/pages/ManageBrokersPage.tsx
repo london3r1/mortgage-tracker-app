@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { User, Role, Application, STATUS_DISPLAY_NAMES } from '../../types';
+import { persistNewUser, persistProfileUpdate, deleteBrokerAccount } from '../../services/dataService';
 import BrokerModal from '../ui/BrokerModal';
 import ConfirmModal from '../ui/ConfirmModal';
 
@@ -19,6 +20,7 @@ const ManageBrokersPage: React.FC<ManageBrokersPageProps> = ({ user, users, setU
   const [deletingBroker, setDeletingBroker] = useState<User | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: SortableKeys; direction: 'ascending' | 'descending' } | null>(null);
+  const [actionError, setActionError] = useState('');
 
 
   const handleOpenCreateModal = () => {
@@ -31,34 +33,50 @@ const ManageBrokersPage: React.FC<ManageBrokersPageProps> = ({ user, users, setU
     setIsModalOpen(true);
   };
 
-  const handleSaveBroker = (brokerData: { id?: string; name: string; email: string; contactNumber: string; companyName: string; isTeamManager: boolean; isBrokerAdmin: boolean; }) => {
-    if (brokerData.id) { // Editing
-        setUsers(users.map(u => 
-            u.id === brokerData.id 
-            ? { ...u, name: brokerData.name, contactNumber: brokerData.contactNumber, companyName: brokerData.companyName, isTeamManager: brokerData.isTeamManager, isBrokerAdmin: brokerData.isBrokerAdmin } 
-            : u
-        ));
-    } else { // Creating
-        const newBroker: User = {
-            id: `broker-${new Date().getTime()}`,
-            name: brokerData.name,
-            email: brokerData.email,
-            contactNumber: brokerData.contactNumber,
-            companyName: brokerData.companyName,
-            role: Role.BROKER,
-            isTeamManager: brokerData.isTeamManager,
-            isBrokerAdmin: brokerData.isBrokerAdmin,
+  const handleSaveBroker = async (brokerData: { id?: string; name: string; email: string; contactNumber: string; companyName: string; isTeamManager: boolean; isBrokerAdmin: boolean; }) => {
+    setActionError('');
+    try {
+      if (brokerData.id) { // Editing
+        const updatedUser: User = {
+          ...(users.find(u => u.id === brokerData.id) as User),
+          name: brokerData.name,
+          contactNumber: brokerData.contactNumber,
+          companyName: brokerData.companyName,
+          isTeamManager: brokerData.isTeamManager,
+          isBrokerAdmin: brokerData.isBrokerAdmin,
         };
-        setUsers([...users, newBroker]);
+        await persistProfileUpdate(updatedUser);
+        setUsers(users.map(u => u.id === brokerData.id ? updatedUser : u));
+      } else { // Creating
+        const { id: newId } = await persistNewUser({
+          id: '',
+          name: brokerData.name,
+          email: brokerData.email,
+          role: Role.BROKER,
+          contactNumber: brokerData.contactNumber,
+          companyName: brokerData.companyName,
+          isTeamManager: brokerData.isTeamManager,
+          isBrokerAdmin: brokerData.isBrokerAdmin,
+        });
+        setUsers([...users, { id: newId, name: brokerData.name, email: brokerData.email, contactNumber: brokerData.contactNumber, companyName: brokerData.companyName, role: Role.BROKER, isTeamManager: brokerData.isTeamManager, isBrokerAdmin: brokerData.isBrokerAdmin }]);
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to save the broker.');
     }
-    setIsModalOpen(false);
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!deletingBroker) return;
-    const updatedUsers = users.filter(u => u.id !== deletingBroker.id);
-    setUsers(updatedUsers);
-    setDeletingBroker(null);
+    setActionError('');
+    try {
+      await deleteBrokerAccount(deletingBroker.id);
+      setUsers(users.filter(u => u.id !== deletingBroker.id));
+      setDeletingBroker(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to remove the broker.');
+      setDeletingBroker(null);
+    }
   };
 
   const filteredAndSortedBrokers = useMemo(() => {
@@ -130,6 +148,7 @@ const ManageBrokersPage: React.FC<ManageBrokersPageProps> = ({ user, users, setU
     <div className="container mx-auto py-8">
       <div className="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
         <h1 className="text-3xl font-bold text-brand-dark dark:text-gray-100">Manage Brokers</h1>
+        {actionError && <p className="text-sm text-red-600">{actionError}</p>}
         <div className="w-full md:w-auto flex flex-col md:flex-row gap-4 items-center">
              <input
                 type="text"

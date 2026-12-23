@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { User, Application, ApplicationStatus, Role, STATUS_ORDER, STATUS_DISPLAY_NAMES } from '../../types';
+import { createApplication, updateApplication, deleteApplicationRow, insertHistoryEntries, persistProfileUpdate, persistNewUser } from '../../services/dataService';
 import ApplicationModal from '../ui/ApplicationModal';
 import ConfirmModal from '../ui/ConfirmModal';
 import HistoryModal from '../ui/HistoryModal';
@@ -12,14 +13,16 @@ interface BrokerDashboardProps {
   viewedBroker?: User; // The broker whose dashboard is being viewed (for admins)
   applications: Application[];
   onUpdateApplications: (updatedApplications: Application[]) => void;
+  onReload: () => void;
   users: User[];
   setUsers: (users: User[]) => void;
 }
 
 type SortableKeys = 'clientName' | 'mortgageLender' | 'loanAmount' | 'interestRateExpiryDate' | 'status' | 'solicitor.firmName';
 
-const BrokerDashboard: React.FC<BrokerDashboardProps> = ({ user, viewedBroker, applications, onUpdateApplications, users, setUsers }) => {
+const BrokerDashboard: React.FC<BrokerDashboardProps> = ({ user, viewedBroker, applications, onUpdateApplications, onReload, users, setUsers }) => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [saveError, setSaveError] = useState('');
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | ''>('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingApplication, setEditingApplication] = useState<Application | null>(null);
@@ -159,94 +162,109 @@ const BrokerDashboard: React.FC<BrokerDashboardProps> = ({ user, viewedBroker, a
     setEditingApplication(null);
   };
 
-  const handleSaveApplication = (appData: Omit<Application, 'id' | 'history' | 'clientId' | 'brokerId'> & { id?: string }) => {
-    if (appData.id) { // Editing existing application
-      const updatedApplications = applications.map(app =>
-        app.id === appData.id ? { ...app, ...appData } : app
-      );
-      onUpdateApplications(updatedApplications);
-    } else { // Creating new application
-      const clientUser = users.find(u => u.email.toLowerCase() === appData.clientEmail.toLowerCase());
-      let clientId: string;
-      
-      if (!clientUser) {
-        // Create a new client user if they don't exist
-        const newClient: User = {
-          id: `user-${new Date().getTime()}`,
-          name: appData.clientName,
-          email: appData.clientEmail,
-          role: Role.CLIENT,
-          contactNumber: appData.clientContactNumber,
-          currentAddress: appData.clientCurrentAddress,
-        };
-        setUsers([...users, newClient]);
-        clientId = newClient.id;
-      } else {
-        clientId = clientUser.id;
-      }
+  const handleSaveApplication = async (appData: Omit<Application, 'id' | 'history' | 'clientId' | 'brokerId'> & { id?: string }) => {
+    setSaveError('');
+    try {
+      if (appData.id) { // Editing existing application
+        const existing = applications.find(app => app.id === appData.id);
+        if (!existing) throw new Error('Application not found.');
+        const updated: Application = { ...existing, ...appData };
+        await updateApplication(updated);
+        onUpdateApplications(applications.map(app => app.id === appData.id ? updated : app));
+      } else { // Creating new application
+        const clientUser = users.find(u => u.email.toLowerCase() === appData.clientEmail.toLowerCase());
+        let clientId: string;
 
-      const newApplication: Application = {
-        ...appData,
-        id: `app-${new Date().getTime()}`,
-        clientId: clientId,
-        brokerId: displayUser.id, // Assign to the broker being viewed, or self if not viewing
-        history: [{ status: appData.status, date: new Date().toISOString() }],
-        notes: appData.notes || '',
-      };
-      onUpdateApplications([...applications, newApplication]);
+        if (!clientUser) {
+          const { id: newClientId } = await persistNewUser({
+            id: '',
+            name: appData.clientName,
+            email: appData.clientEmail,
+            role: Role.CLIENT,
+            contactNumber: appData.clientContactNumber,
+            currentAddress: appData.clientCurrentAddress,
+          });
+          clientId = newClientId;
+        } else {
+          clientId = clientUser.id;
+        }
+
+        const now = new Date().toISOString();
+        await createApplication({
+          ...appData,
+          id: '',
+          clientId,
+          brokerId: displayUser.id,
+          history: [{ status: appData.status, date: now }],
+          notes: appData.notes || '',
+        });
+        onReload();
+      }
+      handleCloseModal();
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Failed to save the application.');
     }
-    handleCloseModal();
   };
 
-  const handleUpdateStatus = (appId: string, newStatus: ApplicationStatus) => {
-    const updatedApplications = applications.map(app => {
-      if (app.id === appId && app.status !== newStatus) {
-        return {
-          ...app,
-          status: newStatus,
-          history: [...app.history, { status: newStatus, date: new Date().toISOString() }],
-        };
-      }
-      return app;
-    });
-    onUpdateApplications(updatedApplications);
+  const handleUpdateStatus = async (appId: string, newStatus: ApplicationStatus) => {
+    const target = applications.find(app => app.id === appId);
+    if (!target || target.status === newStatus) return;
+    const entry = { status: newStatus, date: new Date().toISOString() };
+    const updated: Application = { ...target, status: newStatus, history: [...target.history, entry] };
+    onUpdateApplications(applications.map(app => app.id === appId ? updated : app));
+    try {
+      await updateApplication(updated);
+      await insertHistoryEntries(appId, [entry]);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Failed to update the status.');
+      onReload();
+    }
   };
 
-  const handleDeleteApplication = () => {
+  const handleDeleteApplication = async () => {
     if (deletingApplicationId) {
-      const updatedApplications = applications.filter(app => app.id !== deletingApplicationId);
-      onUpdateApplications(updatedApplications);
+      try {
+        await deleteApplicationRow(deletingApplicationId);
+        onUpdateApplications(applications.filter(app => app.id !== deletingApplicationId));
+      } catch (err) {
+        setSaveError(err instanceof Error ? err.message : 'Failed to delete the application.');
+      }
       setDeletingApplicationId(null);
     }
   };
 
-  const handleSaveNotes = (appId: string, newNotes: string) => {
-    const updatedApplications = applications.map(app => 
-      app.id === appId ? { ...app, notes: newNotes } : app
-    );
-    onUpdateApplications(updatedApplications);
+  const handleSaveNotes = async (appId: string, newNotes: string) => {
+    const target = applications.find(app => app.id === appId);
+    if (!target) return;
+    const updated: Application = { ...target, notes: newNotes };
+    onUpdateApplications(applications.map(app => app.id === appId ? updated : app));
     setNotesModalApp(null);
+    try {
+      await updateApplication(updated);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Failed to save the notes.');
+      onReload();
+    }
   };
   
-  const handleSendEmail = (app: Application) => {
-    const updatedApplications = applications.map(currentApp => {
-      if (currentApp.id === app.id) {
-        return {
-          ...currentApp,
-          history: [
-            ...currentApp.history,
-            {
-              status: ApplicationStatus.RATE_EXPIRY_REMINDER_SENT,
-              date: new Date().toISOString(),
-            },
-          ],
-        };
-      }
-      return currentApp;
-    });
-    onUpdateApplications(updatedApplications);
-    
-    alert(`An expiry notification has been sent to ${app.clientName}.`);
+  const handleSendEmail = async (app: Application) => {
+    const entry = {
+      status: ApplicationStatus.RATE_EXPIRY_REMINDER_SENT,
+      date: new Date().toISOString(),
+    };
+    const updated: Application = {
+      ...app,
+      history: [...app.history, entry],
+    };
+    onUpdateApplications(applications.map(currentApp => currentApp.id === app.id ? updated : currentApp));
+
+    try {
+      await insertHistoryEntries(app.id, [entry]);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Failed to record the reminder.');
+      onReload();
+    }
+
     setEmailedClients(prev => new Set(prev).add(app.id));
     setEmailModalApp(null);
   };
@@ -264,6 +282,7 @@ const BrokerDashboard: React.FC<BrokerDashboardProps> = ({ user, viewedBroker, a
                     {displayUser.companyName && (
                         <p className="text-md text-gray-600 dark:text-gray-400 font-medium">{displayUser.companyName}</p>
                     )}
+                    {saveError && <p className="text-sm text-red-600 mt-1">{saveError}</p>}
                 </div>
                 <div className="w-full md:w-auto flex flex-col sm:flex-row gap-4">
                 <input

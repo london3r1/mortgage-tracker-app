@@ -1,19 +1,15 @@
 import React, { useState } from 'react';
-import { User } from '../../types';
+import { useAuth } from '../../contexts/AuthContext';
 
-interface LoginPageProps {
-  onLogin: (user: User) => void;
-  users: User[];
-  setUsers: (users: User[]) => void;
-}
-
-const LoginPage: React.FC<LoginPageProps> = ({ onLogin, users, setUsers }) => {
+const LoginPage: React.FC = () => {
+  const { signIn, signUp } = useAuth();
   const [isRegistering, setIsRegistering] = useState(false);
-  
+
   // Login State
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [loginLoading, setLoginLoading] = useState(false);
 
   // Register State
   const [regName, setRegName] = useState('');
@@ -21,19 +17,24 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin, users, setUsers }) => {
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [regError, setRegError] = useState('');
+  const [regLoading, setRegLoading] = useState(false);
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const user = users.find(u => u.email === loginEmail && u.password === loginPassword);
-    if (user) {
-      setLoginError('');
-      onLogin(user);
-    } else {
-      setLoginError('Invalid email or password.');
+    setLoginError('');
+    setLoginLoading(true);
+    const { error } = await signIn(loginEmail, loginPassword);
+    setLoginLoading(false);
+    if (error) {
+      setLoginError(
+        error.message === 'Invalid login credentials'
+          ? 'Invalid email or password.'
+          : error.message
+      );
     }
   };
 
-  const handleRegisterSubmit = (e: React.FormEvent) => {
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRegError('');
 
@@ -42,34 +43,24 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin, users, setUsers }) => {
       return;
     }
 
-    const existingUser = users.find(u => u.email === regEmail);
-    
-    if (!existingUser) {
-       setRegError("This email has not been registered in the system. Please contact an administrator.");
-       return;
+    if (regPassword.length < 6) {
+      setRegError('Password must be at least 6 characters long.');
+      return;
     }
 
-    if (existingUser.password) {
-        setRegError("An account with this email already exists. Please log in.");
-        return;
-    }
-
-    if (existingUser.name.toLowerCase() !== regName.toLowerCase()) {
-        setRegError("The name does not match the one on record.");
-        return;
-    }
-
-    // Success: Update user with password
-    const updatedUsers = users.map(u => 
-        u.id === existingUser.id ? { ...u, password: regPassword, name: regName } : u
-    );
-    setUsers(updatedUsers);
-
-    const newlyRegisteredUser = updatedUsers.find(u => u.id === existingUser.id);
-    if (newlyRegisteredUser) {
-        onLogin(newlyRegisteredUser);
+    setRegLoading(true);
+    const { error } = await signUp(regEmail, regPassword, regName, 'CLIENT');
+    setRegLoading(false);
+    if (error) {
+      setRegError(
+        error.message === 'User already registered'
+          ? 'An account with this email already exists. Please log in.'
+          : error.message
+      );
     }
   };
+
+  const inputClass = "appearance-none rounded-none relative block w-full px-3 py-3 bg-brand-primary dark:bg-gray-700 border border-brand-secondary dark:border-gray-600 placeholder-brand-accent dark:placeholder-gray-400 text-white focus:outline-none focus:ring-brand-secondary focus:border-brand-secondary focus:z-10 sm:text-sm";
 
   return (
     <div className="flex items-center justify-center min-h-screen bg-brand-primary dark:bg-gray-900">
@@ -91,22 +82,22 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin, users, setUsers }) => {
             <form className="mt-8 space-y-6" onSubmit={handleRegisterSubmit}>
                 <div className="rounded-md shadow-sm -space-y-px">
                      <div>
-                        <input name="name" type="text" required className="appearance-none rounded-none relative block w-full px-3 py-3 bg-brand-primary dark:bg-gray-700 border border-brand-secondary dark:border-gray-600 placeholder-brand-accent dark:placeholder-gray-400 text-white rounded-t-md focus:outline-none focus:ring-brand-secondary focus:border-brand-secondary focus:z-10 sm:text-sm" placeholder="Full Name" value={regName} onChange={(e) => setRegName(e.target.value)} />
+                        <input name="name" type="text" required className={`${inputClass} rounded-t-md`} placeholder="Full Name" value={regName} onChange={(e) => setRegName(e.target.value)} />
                     </div>
                     <div>
-                        <input name="email" type="email" required className="appearance-none rounded-none relative block w-full px-3 py-3 bg-brand-primary dark:bg-gray-700 border border-brand-secondary dark:border-gray-600 placeholder-brand-accent dark:placeholder-gray-400 text-white focus:outline-none focus:ring-brand-secondary focus:border-brand-secondary focus:z-10 sm:text-sm" placeholder="Email address" value={regEmail} onChange={(e) => setRegEmail(e.target.value)} />
+                        <input name="email" type="email" required className={inputClass} placeholder="Email address" value={regEmail} onChange={(e) => setRegEmail(e.target.value)} />
                     </div>
                     <div>
-                        <input name="password" type="password" required className="appearance-none rounded-none relative block w-full px-3 py-3 bg-brand-primary dark:bg-gray-700 border border-brand-secondary dark:border-gray-600 placeholder-brand-accent dark:placeholder-gray-400 text-white focus:outline-none focus:ring-brand-secondary focus:border-brand-secondary focus:z-10 sm:text-sm" placeholder="Choose Password" value={regPassword} onChange={(e) => setRegPassword(e.target.value)} />
+                        <input name="password" type="password" required className={inputClass} placeholder="Choose Password" value={regPassword} onChange={(e) => setRegPassword(e.target.value)} />
                     </div>
                      <div>
-                        <input name="confirmPassword" type="password" required className="appearance-none rounded-none relative block w-full px-3 py-3 bg-brand-primary dark:bg-gray-700 border border-brand-secondary dark:border-gray-600 placeholder-brand-accent dark:placeholder-gray-400 text-white rounded-b-md focus:outline-none focus:ring-brand-secondary focus:border-brand-secondary focus:z-10 sm:text-sm" placeholder="Confirm Password" value={regConfirmPassword} onChange={(e) => setRegConfirmPassword(e.target.value)} />
+                        <input name="confirmPassword" type="password" required className={`${inputClass} rounded-b-md`} placeholder="Confirm Password" value={regConfirmPassword} onChange={(e) => setRegConfirmPassword(e.target.value)} />
                     </div>
                 </div>
                 {regError && <p className="text-sm text-red-600">{regError}</p>}
                 <div>
-                    <button type="submit" className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-brand-secondary hover:bg-opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-secondary transition-colors duration-300">
-                    Create Account
+                    <button type="submit" disabled={regLoading} className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-brand-secondary hover:bg-opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-secondary transition-colors duration-300 disabled:opacity-50 disabled:cursor-not-allowed">
+                    {regLoading ? 'Creating account...' : 'Create Account'}
                     </button>
                 </div>
             </form>
@@ -115,16 +106,16 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin, users, setUsers }) => {
             <form className="mt-8 space-y-6" onSubmit={handleLoginSubmit}>
                 <div className="rounded-md shadow-sm -space-y-px">
                     <div>
-                        <input name="email" type="email" autoComplete="email" required className="appearance-none rounded-none relative block w-full px-3 py-3 bg-brand-primary dark:bg-gray-700 border border-brand-secondary dark:border-gray-600 placeholder-brand-accent dark:placeholder-gray-400 text-white rounded-t-md focus:outline-none focus:ring-brand-secondary focus:border-brand-secondary focus:z-10 sm:text-sm" placeholder="Email address" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} />
+                        <input name="email" type="email" autoComplete="email" required className={`${inputClass} rounded-t-md`} placeholder="Email address" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} />
                     </div>
                     <div>
-                        <input name="password" type="password" autoComplete="current-password" required className="appearance-none rounded-none relative block w-full px-3 py-3 bg-brand-primary dark:bg-gray-700 border border-brand-secondary dark:border-gray-600 placeholder-brand-accent dark:placeholder-gray-400 text-white rounded-b-md focus:outline-none focus:ring-brand-secondary focus:border-brand-secondary focus:z-10 sm:text-sm" placeholder="Password" value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} />
+                        <input name="password" type="password" autoComplete="current-password" required className={`${inputClass} rounded-b-md`} placeholder="Password" value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} />
                     </div>
                 </div>
                 {loginError && <p className="text-sm text-red-600">{loginError}</p>}
                 <div>
-                    <button type="submit" className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-brand-secondary hover:bg-opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-secondary transition-colors duration-300">
-                    Sign in
+                    <button type="submit" disabled={loginLoading} className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-brand-secondary hover:bg-opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-secondary transition-colors duration-300 disabled:opacity-50 disabled:cursor-not-allowed">
+                    {loginLoading ? 'Signing in...' : 'Sign in'}
                     </button>
                 </div>
             </form>
@@ -132,7 +123,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin, users, setUsers }) => {
 
         <div className="text-sm text-center">
             <button onClick={() => { setIsRegistering(!isRegistering); setLoginError(''); setRegError(''); }} className="font-medium text-brand-secondary hover:text-opacity-80">
-                {isRegistering ? 'Already have an account? Sign in' : "New user? Create an account"}
+                {isRegistering ? 'Already have an account? Sign in' : "New client? Create an account"}
             </button>
         </div>
 
