@@ -4,7 +4,7 @@ import LoginPage from './components/pages/LoginPage';
 import DashboardPage from './components/pages/DashboardPage';
 import ResetPasswordPage from './components/pages/ResetPasswordPage';
 import { fetchApplications, fetchProfiles } from './services/dataService';
-import { Application, User } from './types';
+import { Application, Role, User } from './types';
 
 const AppContent: React.FC = () => {
   const { user, session, loading: authLoading } = useAuth();
@@ -75,6 +75,15 @@ const AppContent: React.FC = () => {
         >
           Try again
         </button>
+      </div>
+    );
+  }
+
+  if (user.role !== Role.BROKER && user.role !== Role.CLIENT) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen bg-brand-primary gap-4 px-6 text-center">
+        <div className="text-white text-xl">Your account needs setup before the dashboard can open.</div>
+        <p className="text-brand-accent text-sm">Please contact an administrator.</p>
       </div>
     );
   }

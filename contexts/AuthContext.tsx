@@ -31,20 +31,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) throw error;
 
-      if (data) {
-        setUser({
-          id: data.id,
-          name: data.name,
-          email: data.email,
-          role: data.role as Role,
-          contactNumber: data.contact_number,
-          currentAddress: data.current_address,
-          companyName: data.company_name,
-          isAdmin: data.is_admin,
-          isTeamManager: data.is_team_manager,
-          isBrokerAdmin: data.is_broker_admin,
-        });
+      if (!data) {
+        setUser(null);
+        return;
       }
+
+      setUser({
+        id: data.id,
+        name: data.name,
+        email: data.email,
+        role: data.role as Role,
+        contactNumber: data.contact_number,
+        currentAddress: data.current_address,
+        companyName: data.company_name,
+        isAdmin: data.is_admin,
+        isTeamManager: data.is_team_manager,
+        isBrokerAdmin: data.is_broker_admin,
+      });
     } catch (error) {
       console.error('Error fetching user profile:', error);
       setUser(null);
@@ -52,27 +55,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      if (session?.user) {
-        fetchUserProfile(session.user);
-      }
-      setLoading(false);
-    });
+    let isMounted = true;
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      (async () => {
+    const loadInitialSession = async () => {
+      try {
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (!isMounted) return;
+
         setSession(session);
         if (session?.user) {
           await fetchUserProfile(session.user);
         } else {
           setUser(null);
         }
-        setLoading(false);
+      } catch (error) {
+        console.error('Error loading authentication session:', error);
+        if (isMounted) {
+          setSession(null);
+          setUser(null);
+        }
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
+    loadInitialSession();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      (async () => {
+        if (!isMounted) return;
+        setSession(nextSession);
+        if (nextSession?.user) {
+          await fetchUserProfile(nextSession.user);
+        } else {
+          setUser(null);
+        }
+        if (isMounted) setLoading(false);
       })();
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   const signUp = async (email: string, password: string, name: string, role: Role) => {
